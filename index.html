@@ -115,6 +115,16 @@ textarea.inp{min-height:84px;resize:vertical}
 .rail .brand img{height:34px}
 .rail .brand b{font-family:var(--f-display);font-size:15px;line-height:1.15;display:block}
 .rail .brand small{color:var(--muted);font-size:11.5px}
+.rail .brand.has-logo{flex-direction:column;align-items:flex-start;gap:8px}
+.rail .brand.has-logo .logo-plate{background:#fff}
+.rail .brand.has-logo img{height:auto;max-height:44px;max-width:190px;object-fit:contain}
+.login-card .logo-plate.org{background:#fff}
+.login-card .logo-plate.org img{height:auto;max-height:76px;max-width:280px;object-fit:contain}
+.abby-by{display:flex;align-items:center;gap:6px;margin-top:10px;font-size:12px;color:var(--muted)}
+.abby-by img{height:16px;width:auto}
+.logo-up{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.logo-up .prev{min-width:130px;min-height:60px;display:flex;align-items:center;justify-content:center;background:#fff;border:1px dashed var(--line);border-radius:10px;padding:8px}
+.logo-up .prev img{max-height:60px;max-width:210px;object-fit:contain}
 .nav{display:flex;flex-direction:column;gap:2px;overflow:auto;flex:1;margin:0 -4px;padding:0 4px}
 .nav .grp{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:12px 10px 4px}
 .nav button{position:relative;display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;background:transparent;border-radius:10px;padding:8px 10px;color:var(--muted);font-weight:600;font-size:14px;transition:background .15s,color .15s}
@@ -524,7 +534,10 @@ function ehEsc(s) {
 /* Ortak e-posta düzeni: tablo tabanlı, satır içi stil (Gmail/Outlook uyumlu) */
 function ehEmailLayout(innerHtml, settings) {
   settings = settings || {};
-  var logo = settings.logoUrl
+  var orgLogo = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(settings.orgLogo || '') ? settings.orgLogo : '';
+  var logo = orgLogo
+    ? '<img src="' + orgLogo + '" alt="' + ehEsc(settings.orgName || '') + '" style="display:block;border:0;max-width:200px;max-height:64px;width:auto;height:auto">'
+    : settings.logoUrl
     ? '<img src="' + ehEsc(settings.logoUrl) + '" alt="' + ehEsc(settings.orgName || '') + '" width="150" style="display:block;border:0;max-width:150px;height:auto">'
     : '<div style="font:700 18px Arial,Helvetica,sans-serif;letter-spacing:2px;color:#1d3264">' + ehEsc(String(settings.orgName || '').toLocaleUpperCase('tr-TR')) + '</div>';
   var footer = settings.mailFooter || settings.orgName || '';
@@ -650,7 +663,7 @@ const DEFAULT_SETTINGS = {
   orgName: 'Örnek Eğitim Danışmanlık',
   notifyEmails: ['info@ornek-danismanlik.com'],
   fromAddress: 'info@ornek-danismanlik.com',
-  logoUrl: '', panelUrl: '', privacyUrl: 'ornek-danismanlik.com/kvkk',
+  orgLogo: '', logoUrl: '', panelUrl: '', privacyUrl: 'ornek-danismanlik.com/kvkk',
   mailFooter: 'Örnek Eğitim Danışmanlık · info@ornek-danismanlik.com',
   vatRate: 20, retentionYears: 2, uploadMaxMB: 20, uploadTypes: ['jpg', 'jpeg', 'png', 'pdf'],
   perms: defaultPerms()
@@ -682,6 +695,56 @@ const daysAgo = n => { const d = new Date(); d.setDate(d.getDate() - n); return 
 const daysAhead = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+
+/* Kurum logosu: ayarlarda küçük bir PNG/JPEG veri adresi olarak tutulur; giriş ekranı için tarayıcıda önbelleğe alınır. */
+const ORG_LOGO_KEY = 'abby-kurum-logo';
+const ORG_LOGO_MAX = 45000;
+const isLogoData = v => typeof v === 'string' && v.length <= 60000 && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(v);
+function orgLogo() {
+  const s = typeof D !== 'undefined' && D && D.settings;
+  if (s && isLogoData(s.orgLogo)) return s.orgLogo;
+  if (S.user) return '';
+  const c = MODE === 'live' ? lsGet(ORG_LOGO_KEY) : '';
+  return isLogoData(c) ? c : '';
+}
+function cacheOrgLogo() {
+  if (MODE !== 'live' || !D || !D.settings) return;
+  if (isLogoData(D.settings.orgLogo)) lsSet(ORG_LOGO_KEY, D.settings.orgLogo); else { try { localStorage.removeItem(ORG_LOGO_KEY); } catch (e) {} }
+}
+function brandHtml() {
+  const lg = orgLogo(), name = esc((D && D.settings && D.settings.orgName) || 'ABBY CRM');
+  return lg ? `<div class="brand has-logo"><span class="logo-plate"><img src="${lg}" alt="${name}"></span><div><b>${name}</b><small>ABBY CRM · Ekip paneli</small></div></div>`
+    : `<div class="brand"><span class="logo-plate"><img src="${IMG.mark}" alt=""></span><div><b>${name}</b><small>ABBY CRM · Ekip paneli</small></div></div>`;
+}
+function refreshBrand() { const b = document.querySelector('.rail .brand'); if (b) b.outerHTML = brandHtml(); }
+/* Seçilen görseli en fazla 360×120 px'e küçültür; şeffaf PNG, sığmazsa beyaz zeminli JPEG. */
+function logoFromFile(file) {
+  return new Promise((res, rej) => {
+    if (!file) return rej({ message: 'Dosya seçilmedi.' });
+    if (!/^image\/(png|jpeg|webp|svg\+xml|gif)$/.test(file.type)) return rej({ message: 'Logo PNG, JPG, WEBP veya SVG olmalı.' });
+    if (file.size > 5 * 1024 * 1024) return rej({ message: 'Logo dosyası 5 MB\'tan küçük olmalı.' });
+    const url = URL.createObjectURL(file); const im = new Image();
+    im.onload = () => {
+      try {
+        const w0 = im.naturalWidth || 360, h0 = im.naturalHeight || 120;
+        const draw = (maxW, maxH, type, q) => {
+          const k = Math.min(maxW / w0, maxH / h0, file.type === 'image/svg+xml' ? 4 : 1);
+          const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(w0 * k)); cv.height = Math.max(1, Math.round(h0 * k));
+          const cx = cv.getContext('2d'); if (type === 'image/jpeg') { cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height); }
+          cx.imageSmoothingQuality = 'high'; cx.drawImage(im, 0, 0, cv.width, cv.height); return cv.toDataURL(type, q);
+        };
+        let out = draw(360, 120, 'image/png');
+        if (out.length > ORG_LOGO_MAX) out = draw(360, 120, 'image/jpeg', 0.88);
+        if (out.length > ORG_LOGO_MAX) out = draw(260, 90, 'image/jpeg', 0.8);
+        URL.revokeObjectURL(url);
+        if (!isLogoData(out) || out.length > ORG_LOGO_MAX) return rej({ message: 'Logo küçültülemedi. Daha sade bir PNG deneyin.' });
+        res(out);
+      } catch (e) { URL.revokeObjectURL(url); rej({ message: 'Logo işlenemedi. Başka bir dosya deneyin.' }); }
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); rej({ message: 'Görsel açılamadı. Dosya bozuk olabilir.' }); };
+    im.src = url;
+  });
+}
 function ssGet(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
 function ssSet(k, v) { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch (e) {} }
 
@@ -1312,7 +1375,7 @@ const REP_CSS = `.rp{font-family:'Nunito Sans',Arial,sans-serif;color:#1c2333;fo
 .rp .x-bar{height:7px;background:#eef2f9;border-radius:4px;overflow:hidden;min-width:90px}.rp .x-bar i{display:block;height:100%;background:#6f8fc4}
 .rp .x-ft{margin-top:18px;padding-top:8px;border-top:1px solid #d6deec;color:#5b6478;font-size:9.5px;display:flex;justify-content:space-between;gap:12px}
 .rp tfoot td,.rp .x-tot td{background:#eef2f9;font-weight:700;border-top:2px solid #1d3264;color:#1d3264}
-.rp .x-muted{color:#5b6478}.rp .x-avoid{page-break-inside:avoid}`;
+.rp .x-hd .x-org{display:flex;flex-direction:column;align-items:flex-start;gap:4px}.rp .x-hd .x-org img{height:auto;max-height:50px;max-width:230px;object-fit:contain}.rp .x-hd .x-org span{font-size:10.5px;font-weight:700;color:#1d3264}.rp *{animation:none!important;transition:none!important}.rp .x-muted{color:#5b6478}.rp .x-avoid{page-break-inside:avoid}`;
 const pdfName = s => s.toLocaleLowerCase('tr-TR').replace(/[çğıöşü]/g, c => ({ ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u' }[c])).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 function periodRange() {
   const p = S.f.rPeriod || 'all'; const d = new Date(); d.setHours(0, 0, 0, 0);
@@ -1322,8 +1385,9 @@ function periodRange() {
 const inPeriod = (iso, r) => !r.from || (iso || '') >= r.from;
 const repStudents = () => D.students.filter(s => can('report.print', s.ownerId));
 function repWrap(title, sub, body) {
-  return `<div class="rp"><div class="x-hd"><img src="${IMG.full}" alt="ABBY CRM Solution"><div class="x-t"><h1>${esc(title)}</h1><small>${esc(sub || '')}</small><br><small>Hazırlayan: ${esc(S.user.name)} · ${fmtDate(nowISO(), true)}</small></div></div>
-  ${body}<div class="x-ft"><span>Bu belge kişisel veri içerir. 6698 sayılı KVKK kapsamında yalnızca yetkili kişilerle paylaşın; işiniz bitince güvenli şekilde imha edin.</span><span>${esc(D.settings.orgName || '')} · ABBY CRM</span></div></div>`;
+  const lg = orgLogo(), org = D.settings.orgName || '';
+  return `<div class="rp"><div class="x-hd"><div class="x-org">${lg ? `<img src="${lg}" alt="${esc(org)}">` : `<img src="${IMG.full}" alt="ABBY CRM Solution">`}${org ? `<span>${esc(org)}</span>` : ''}</div><div class="x-t"><h1>${esc(title)}</h1><small>${esc(sub || '')}</small><br><small>Hazırlayan: ${esc(S.user.name)} · ${fmtDate(nowISO(), true)}</small></div></div>
+  ${body}<div class="x-ft"><span>Bu belge kişisel veri içerir. 6698 sayılı KVKK kapsamında yalnızca yetkili kişilerle paylaşın; işiniz bitince güvenli şekilde imha edin.</span><span>${esc(org)}${org ? ' · ' : ''}ABBY CRM Solution ile hazırlanmıştır</span></div></div>`;
 }
 const tbl = (heads, rows, numCols = []) => `<table><thead><tr>${heads.map((h, i) => `<th class="${numCols.includes(i) ? 'x-n' : ''}">${h}</th>`).join('')}</tr></thead><tbody>${rows.length ? rows.map(r => `<tr>${r.map((c, i) => `<td class="${numCols.includes(i) ? 'x-n' : ''}">${c}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${heads.length}" class="x-muted">Kayıt yok.</td></tr>`}</tbody></table>`;
 const stageOf = s => s.status === 'kayıp' ? `<span class="x-chip x-bad">Kayıp</span>` : (latestApp(s.id) || {}).stage ? esc(latestApp(s.id).stage) : '<span class="x-muted">Başvuru yok</span>';
@@ -1492,7 +1556,7 @@ function renderLogin(msg) {
     </section>
     <section class="login-side">
       <form class="login-card" id="loginForm" novalidate>
-        <span class="logo-plate"><img src="${IMG.full}" alt="ABBY CRM Solution"></span>
+        ${orgLogo() ? `<span class="logo-plate org"><img src="${orgLogo()}" alt="Kurum logosu"></span><div class="abby-by"><img src="${IMG.mark}" alt="">ABBY CRM Solution ile</div>` : `<span class="logo-plate"><img src="${IMG.full}" alt="ABBY CRM Solution"></span>`}
         <h2>Panele giriş</h2>
         <p class="muted" style="margin:0 0 20px">Size verilen kullanıcı adı ve şifreyle giriş yapın.</p>
         <div class="field"><label for="lu">Kullanıcı adı</label><input class="inp" id="lu" autocomplete="username" autofocus></div>
@@ -1561,6 +1625,7 @@ const TITLES = { dashboard: 'Pano', students: 'Adaylar', student: 'Aday kartı',
 const navAllowed = n => !n.perm || (Array.isArray(n.perm) ? n.perm.some(p => can(p)) : can(n.perm));
 
 function startApp(fresh) {
+  cacheOrgLogo();
   if (!can('dashboard.view') && S.view === 'dashboard') S.view = 'students';
   renderShell();
   if (fresh) {
@@ -1572,7 +1637,7 @@ function renderShell() {
   document.body.innerHTML = `
   <div class="shell">
     <aside class="rail" id="rail">
-      <div class="brand"><span class="logo-plate"><img src="${IMG.mark}" alt=""></span><div><b>${esc((D && D.settings && D.settings.orgName) || 'ABBY CRM')}</b><small>ABBY CRM · Ekip paneli</small></div></div>
+      ${brandHtml()}
       <nav class="nav" id="nav" aria-label="Bölümler"></nav>
       <div class="me-card"><span class="avatar me">${esc(initials(S.user.name))}</span><div class="who"><b>${esc(S.user.name)}</b><span class="chip tag">${esc(S.user.role)}</span></div>
         <button class="btn ghost sm" data-a="meMenu" aria-label="Hesap menüsü">${I('gear')}</button></div>
@@ -1982,7 +2047,10 @@ const VIEWS = {
         <div class="field"><label>Kurum adı</label><input class="inp" data-set="orgName" value="${esc(st.orgName || '')}"></div>
         <div class="field"><label>Gönderen adres</label><input class="inp" data-set="fromAddress" value="${esc(st.fromAddress)}"></div>
         <div class="field"><label>Bildirim alıcıları (virgülle)</label><input class="inp" data-set="notifyEmails" value="${esc(st.notifyEmails.join(', '))}"></div>
-        <div class="field"><label>Logo adresi (e-postalarda)</label><input class="inp" data-set="logoUrl" value="${esc(st.logoUrl)}" placeholder="https://…/logo.png"></div>
+        <div class="field"><label>Kurum logosu</label><div class="logo-up"><div class="prev">${isLogoData(st.orgLogo) ? `<img src="${st.orgLogo}" alt="Kurum logosu">` : '<span class="muted" style="font-size:12px">Logo yok</span>'}</div>
+          <div><button class="btn sm" data-a="logoPick">${I('upload')}Logo yükle</button>${isLogoData(st.orgLogo) ? ` <button class="btn sm ghost" data-a="logoDel">${I('trash')}Kaldır</button>` : ''}
+          <p class="help" style="margin:6px 0 0">Panelin sol menüsünde, giriş ekranında, rapor ve PDF başlıklarında ve e-postalarda görünür. PNG, JPG, WEBP veya SVG; otomatik küçültülür. Şeffaf zeminli yatay logo önerilir.</p></div></div></div>
+        <div class="field"><label>Logo adresi (isteğe bağlı, logo yüklenmemişse e-postalarda)</label><input class="inp" data-set="logoUrl" value="${esc(st.logoUrl)}" placeholder="https://…/logo.png"></div>
         <div class="field"><label>Panel adresi (e-posta düğmeleri)</label><input class="inp" data-set="panelUrl" value="${esc(st.panelUrl)}"></div>
         <div class="field"><label>E-posta alt bilgisi</label><input class="inp" data-set="mailFooter" value="${esc(st.mailFooter)}"></div>
         <div class="field"><label>KDV oranı (%)</label><input class="inp" type="number" data-set="vatRate" value="${esc(st.vatRate)}"></div>
@@ -2619,6 +2687,12 @@ const ACT = {
   liUp: el => { const k = el.dataset.k, i = +el.dataset.i; if (i > 0) { const a = S.setDraft[k]; [a[i - 1], a[i]] = [a[i], a[i - 1]]; renderView(); } },
   progAdd: () => { S.setDraft.programs.push({ tag: 'Yeni program', docs: ['Pasaport'] }); renderView(); },
   progDel: el => { const p = S.setDraft.programs[+el.dataset.i]; if (D.applications.some(a => a.program === p.tag) || D.students.some(s => s.program === p.tag)) return UI.warn('Bu program silinemez', [], `"${p.tag}" etiketiyle kayıtlı aday veya başvuru var.`); S.setDraft.programs.splice(+el.dataset.i, 1); renderView(); },
+  logoPick: () => {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp,image/svg+xml';
+    inp.onchange = async () => { try { const d = await logoFromFile(inp.files[0]); (S.setDraft || (S.setDraft = clone(D.settings))).orgLogo = d; renderView(); UI.toast('Logo hazır. Uygulamak için "Ayarları kaydet"e basın.'); } catch (e) { UI.error(e); } };
+    inp.click();
+  },
+  logoDel: () => { (S.setDraft || (S.setDraft = clone(D.settings))).orgLogo = ''; renderView(); UI.toast('Logo kaldırılacak. Onaylamak için "Ayarları kaydet"e basın.'); },
   setReset: () => { S.setDraft = null; renderView(); UI.toast('Değişiklikler geri alındı'); },
   async setSave() {
     if (!await guard('settings.edit')) return;
@@ -2626,9 +2700,9 @@ const ACT = {
     const errs = []; if (st.stages.length < 2) errs.push('En az iki başvuru aşaması olmalı'); if (!st.countries.length) errs.push('En az bir hedef ülke olmalı'); if (st.programs.some(p => !p.tag.trim())) errs.push('Program adları boş olamaz'); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(st.fromAddress)) errs.push('Gönderen adres geçerli bir e-posta olmalı');
     const removed = D.settings.stages.filter(x => !st.stages.includes(x)).filter(x => D.applications.some(a => a.stage === x)); if (removed.length) errs.push(`Başvuru bulunan aşama kaldırılamaz: ${removed.join(', ')}`);
     if (errs.length) return UI.warn('Ayarlar kaydedilemedi', errs);
-    const changed = ['stages', 'programs', 'countries', 'sources', 'lostReasons', 'stageMail', 'fromAddress', 'notifyEmails', 'logoUrl', 'panelUrl', 'mailFooter', 'vatRate'].filter(k => JSON.stringify(st[k]) !== JSON.stringify(D.settings[k]));
+    const changed = ['stages', 'programs', 'countries', 'sources', 'lostReasons', 'stageMail', 'orgName', 'orgLogo', 'fromAddress', 'notifyEmails', 'logoUrl', 'panelUrl', 'mailFooter', 'vatRate'].filter(k => JSON.stringify(st[k]) !== JSON.stringify(D.settings[k]));
     if (!changed.length) return UI.toast('Değişiklik yapılmadı');
-    const L = { stages: 'Başvuru aşamaları', programs: 'Programlar ve evrak listeleri', countries: 'Hedef ülkeler', sources: 'Aday kaynakları', lostReasons: 'Kayıp nedenleri', stageMail: 'Aşama e-postaları', fromAddress: 'Gönderen adres', notifyEmails: 'Bildirim alıcıları', logoUrl: 'Logo adresi', panelUrl: 'Panel adresi', mailFooter: 'E-posta alt bilgisi', vatRate: 'KDV oranı' };
+    const L = { stages: 'Başvuru aşamaları', programs: 'Programlar ve evrak listeleri', countries: 'Hedef ülkeler', sources: 'Aday kaynakları', lostReasons: 'Kayıp nedenleri', stageMail: 'Aşama e-postaları', orgName: 'Kurum adı', orgLogo: 'Kurum logosu', fromAddress: 'Gönderen adres', notifyEmails: 'Bildirim alıcıları', logoUrl: 'Logo adresi', panelUrl: 'Panel adresi', mailFooter: 'E-posta alt bilgisi', vatRate: 'KDV oranı' };
     const ok = await UI.confirm('Ayarlar kaydedilsin mi?', 'Değişen bölümler tüm kullanıcılara uygulanacak:', { list: changed.map(k => L[k]), ok: 'Kaydet', icon: 'gear' }); if (!ok) return;
     try { await saveSettings(st, 'Ayarlar güncellendi', changed.map(k => L[k]).join(', ')); } catch (e) { return UI.error(e); }
     S.setDraft = null; renderView(); await UI.success('Ayarlar kaydedildi', changed.map(k => L[k]).join(', '));
@@ -2738,6 +2812,7 @@ async function userFlow(u) {
 async function saveSettings(st, action, detail) {
   if (MODE === 'live') { const r = await LiveAPI.call('saveSettings', { settings: st, audit: detail }); D.settings = r || st; }
   else { D.settings = st; DemoAPI.persist(); await api.audit(action, detail); }
+  cacheOrgLogo(); refreshBrand();
 }
 async function changePassword() {
   const fields = [{ k: 'cur', label: 'Mevcut şifre', type: 'password', req: true, full: true }, { k: 'pw', label: 'Yeni şifre', type: 'password', req: true, check: v => v.length < 8 ? 'Yeni şifre en az 8 karakter olmalı' : !/\d/.test(v) || !/[A-Za-zÇĞİÖŞÜçğıöşü]/.test(v) ? 'Yeni şifre harf ve rakam içermeli' : '' }, { k: 'pw2', label: 'Yeni şifre (tekrar)', type: 'password', req: true, check: (v, d) => v !== d.pw ? 'Yeni şifreler aynı değil' : '' }];
